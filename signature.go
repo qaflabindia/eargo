@@ -32,6 +32,11 @@ import (
 // tasks whose fields are only known at runtime (e.g. contract extraction)
 // use the underlying Judgment directly instead.
 type Signature[In, Out any] struct {
+	// Name, when set, registers this signature for dev-time refinement
+	// (refinement.go): the Optimizer can rewrite its instruction and demos and
+	// Run will consult that refinement. Empty leaves the signature on its
+	// shipped instruction, unrefinable.
+	Name        string
 	Instruction string
 	// CacheBoundary is the ear-name of the one volatile input, rendered last
 	// so the prefix before it is a stable, cacheable span. Optional.
@@ -57,6 +62,13 @@ func (s Signature[In, Out]) Render(in In) string {
 }
 
 func (s Signature[In, Out]) judgment() Judgment {
+	// A named, refinable signature consults the registry, so a dev-time
+	// refinement of its instruction/demos takes effect on the live pipeline.
+	if s.Name != "" {
+		if refined, ok := refinedJudgment(s.Name); ok {
+			return refined
+		}
+	}
 	return Judgment{
 		Instruction:   s.Instruction,
 		Inputs:        cachedFields(typeOf[In](), false),

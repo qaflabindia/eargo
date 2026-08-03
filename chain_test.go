@@ -3,6 +3,7 @@ package ear
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestTrailChainVerifies(t *testing.T) {
@@ -43,5 +44,36 @@ func TestTrailChainDetectsTampering(t *testing.T) {
 	}
 	if detail == "" {
 		t.Error("verify should name where the chain broke")
+	}
+}
+
+// TestVerifyStaysIntactAfterRetentionRotation is the regression for the chain /
+// retention conflict: an authorized rotation drops whole cycles, and the chain
+// over the records that remain must stay verifiable rather than raising a false
+// tamper alarm -- while a later edit to a retained record is still caught.
+func TestVerifyStaysIntactAfterRetentionRotation(t *testing.T) {
+	l := &ReasoningLog{}
+	l.BeginCycle(NewIntent("old", nil))
+	l.Record(Record{Stage: "reason", Output: "old decision"})
+	l.BeginCycle(NewIntent("recent", nil))
+	l.Record(Record{Stage: "reason", Output: "recent decision"})
+
+	// Age the first cycle past a 1-day window and rotate it out.
+	l.Cycles[0].Started = time.Now().Add(-48 * time.Hour)
+	if removed := l.Rotate(1, time.Now()); removed != 1 {
+		t.Fatalf("expected to rotate 1 cycle, rotated %d", removed)
+	}
+
+	ok, detail := l.Verify()
+	if !ok {
+		t.Fatalf("retained trail must verify after authorized rotation: %s", detail)
+	}
+
+	// Tamper-evidence must survive the re-anchor: editing a retained record
+	// still breaks the chain.
+	last := &l.Cycles[len(l.Cycles)-1]
+	last.Records[len(last.Records)-1].Output = "FORGED"
+	if ok, _ := l.Verify(); ok {
+		t.Error("editing a retained record after rotation must still break the chain")
 	}
 }

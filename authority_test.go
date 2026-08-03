@@ -340,3 +340,46 @@ func TestEnvelopeGateIsRaceSafeUnderConcurrentGovern(t *testing.T) {
 		}
 	}
 }
+
+// TestKeyedFloorRejectsUnsignedEnvelope is the regression for the
+// empty-signature bypass: with a signing secret configured, a certified+active
+// envelope carrying no (or a cleared) signature must fail the floor, so a
+// store-write attacker cannot forge authority by omitting the signature and
+// sidestepping the HMAC.
+func TestKeyedFloorRejectsUnsignedEnvelope(t *testing.T) {
+	const secret = "s3cr3t"
+
+	// The attack: certified + active, but unsigned.
+	forged := &CapabilityEnvelope{Agent: "attacker", Certified: true, Scopes: []string{"admin"}, Status: EnvelopeActive}
+	if ok, reason := forged.Floor(secret); ok {
+		t.Fatalf("keyed floor must reject an unsigned envelope; passed with %q", reason)
+	}
+
+	// A legitimately signed envelope still clears the keyed floor.
+	legit := (&CapabilityEnvelope{Agent: "svc", Certified: true, Scopes: []string{"admin"}, Status: EnvelopeActive}).Sign(secret)
+	if ok, reason := legit.Floor(secret); !ok {
+		t.Fatalf("a correctly signed envelope should clear the keyed floor: %q", reason)
+	}
+
+	// Unkeyed mode preserves the optional-signature design: a directly built,
+	// unsigned envelope stays usable offline.
+	if ok, _ := forged.Floor(""); !ok {
+		t.Error("unkeyed floor should keep treating an unsigned envelope as usable")
+	}
+}
+
+// TestRegistryKeyedFloorRejectsForgedEnvelope drives the same bypass through the
+// live registry the governance gate actually consults.
+func TestRegistryKeyedFloorRejectsForgedEnvelope(t *testing.T) {
+	t.Setenv("EAR_AUTH_KEY", "s3cr3t")
+	registry := NewEnvelopeRegistry()
+	registry.SecretEnvVar = "EAR_AUTH_KEY"
+	// Inject a forged, unsigned envelope directly -- exactly what a store edit
+	// would place on disk.
+	registry.envelopes[Normalize("attacker")] = &CapabilityEnvelope{
+		Agent: "attacker", Certified: true, Scopes: []string{"admin"}, Status: EnvelopeActive,
+	}
+	if ok, reason := registry.Floor("attacker"); ok {
+		t.Fatalf("registry keyed floor must reject a forged unsigned envelope; passed with %q", reason)
+	}
+}

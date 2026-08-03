@@ -30,6 +30,13 @@ func (i Intent) String() string { return i.Text }
 // prose become the request text; a "## Context" section's bullets become
 // the context facts; any other section's prose elaborates the request.
 func IntentFromMarkdown(markdown string) Intent {
+	return IntentFromMarkdownSkipping(markdown)
+}
+
+// IntentFromMarkdownSkipping is IntentFromMarkdown but drops any section whose
+// normalized name contains one of skip -- used by the Examiner to build the
+// intent without folding its `## Expected` criteria into what the runtime reads.
+func IntentFromMarkdownSkipping(markdown string, skip ...string) Intent {
 	doc := ParseDocument(markdown)
 	var parts []string
 	if doc.Title != "" {
@@ -41,6 +48,9 @@ func IntentFromMarkdown(markdown string) Intent {
 	context := map[string]any{}
 	for _, section := range doc.Sections {
 		name := Normalize(section.Name)
+		if skipSection(name, skip) {
+			continue
+		}
 		body := section.StructuredBody()
 		if strings.Contains(name, "context") {
 			for _, bullet := range body.Bullets {
@@ -57,6 +67,16 @@ func IntentFromMarkdown(markdown string) Intent {
 		}
 	}
 	return Intent{Text: strings.TrimSpace(strings.Join(parts, "\n\n")), Context: context}
+}
+
+// skipSection reports whether a normalized section name matches any skip token.
+func skipSection(normalizedName string, skip []string) bool {
+	for _, token := range skip {
+		if token != "" && strings.Contains(normalizedName, Normalize(token)) {
+			return true
+		}
+	}
+	return false
 }
 
 // ToMarkdown renders this Intent as an intent document.

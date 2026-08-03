@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 )
 
 // Kernel -- EAR as a scheduler: a run loop that dispatches work to runtime
@@ -739,5 +740,11 @@ func truncate(s string, limit int) string {
 	if len(s) <= limit {
 		return s
 	}
-	return s[:limit] + "..."
+	// Trim back to a rune boundary so a multi-byte character is never split
+	// mid-sequence, which would otherwise emit invalid UTF-8 in the snapshot.
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }

@@ -54,6 +54,22 @@ func (b *ToolBinder) Get(name string) (*BoundTool, bool) {
 	return t, ok
 }
 
+// remove unbinds a tool by name, if bound. Used by the Coder to replace a prior
+// binding idempotently and to roll a self-authored capability back out.
+func (b *ToolBinder) remove(name string) {
+	key := toolKey(name)
+	if _, ok := b.bound[key]; !ok {
+		return
+	}
+	delete(b.bound, key)
+	for i, k := range b.order {
+		if k == key {
+			b.order = append(b.order[:i], b.order[i+1:]...)
+			break
+		}
+	}
+}
+
 // Tools returns the bound tools in bind order.
 func (b *ToolBinder) Tools() []*BoundTool {
 	out := make([]*BoundTool, 0, len(b.order))

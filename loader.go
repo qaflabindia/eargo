@@ -125,12 +125,29 @@ func (l *loader) load(name string) (*Runtime, error) {
 		return nil, err
 	}
 	applyMemoryStrategy(runtime, l.read("memory"))
+	l.loadAcquiredTools(runtime)
 	l.loadKnowledge(runtime)
 	l.loadSessionStore(runtime)
 	if err := l.loadAuditTrail(runtime); err != nil {
 		return nil, err
 	}
 	return runtime, nil
+}
+
+// loadAcquiredTools points the runtime at the stack-level `.ear/tools.md` and
+// merges its active, non-retired acquired tools into the strategy -- so a
+// toolset the runtime grew for itself in a past session comes back. memory.md's
+// declarations win on a name clash. A missing file is the normal case.
+func (l *loader) loadAcquiredTools(runtime *Runtime) {
+	path := filepath.Join(l.directory, ".ear", "tools.md")
+	runtime.ToolsPath = path
+	if runtime.Strategy == nil {
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		return
+	}
+	_, _ = LoadAcquiredTools(nil, path, runtime.Strategy)
 }
 
 func loadSkills(doc Document) map[string]*Skill {
@@ -539,6 +556,13 @@ func applyMemoryStrategy(runtime *Runtime, memoryText string) {
 	// Runtime.Spawn permissive for a hand-built runtime.
 	if strategy.SubagentsConfigured {
 		runtime.Spawner = &Spawner{Enabled: strategy.SubagentsEnabled, Limit: strategy.MaxSubagents}
+	}
+	// An `## Evolution` section turns on governed self-modification with the
+	// authored fences (evolution.go). Left disabled (nil) when unauthored or
+	// explicitly turned off, so the runtime refuses every proposed change --
+	// evolution is off unless the stack asks for it.
+	if strategy.EvolutionPolicy != nil {
+		runtime.EnableEvolution(strategy.EvolutionPolicy)
 	}
 }
 

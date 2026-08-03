@@ -100,6 +100,14 @@ type Strategy struct {
 	// work a caller submits, exactly as before.
 	Schedule      string
 	ScheduledWork []ScheduledWork
+
+	// Evolution is the raw prose of memory.md's `## Evolution` section, and
+	// EvolutionPolicy the governed self-modification policy parsed out of it
+	// (see evolution.go). EvolutionPolicy is nil when no section is declared or
+	// the section explicitly disables evolution -- the runtime then refuses
+	// every proposed change, evolution being off unless authored on.
+	Evolution       string
+	EvolutionPolicy *EvolutionPolicy
 }
 
 // ScheduledWork is one authored standing task: an intent, and how often the
@@ -273,6 +281,9 @@ func StrategyFromMarkdown(text string) *Strategy {
 			s.readKnowledge(body)
 		case strings.Contains(heading, "cross session") || strings.Contains(heading, "persist"):
 			s.CrossSessionPath = declaredStorePath(prose)
+		case strings.Contains(heading, "evolution") || strings.Contains(heading, "self-modif") ||
+			strings.Contains(heading, "self modif"):
+			s.readEvolution(body)
 		case strings.Contains(heading, "discover"):
 			s.SkillsDiscovery = prose
 		case strings.Contains(heading, "toolset"):
@@ -292,6 +303,20 @@ func StrategyFromMarkdown(text string) *Strategy {
 		}
 	}
 	return s
+}
+
+// readEvolution reads memory.md's `## Evolution` section into an
+// EvolutionPolicy (evolution.go): which kinds of self-modification are allowed,
+// prohibited or human-approval-gated, and which of the four requirements
+// (sandbox, evaluation, explanation, rollback) the author relaxed -- all
+// default on. Explicit off language ("evolution is disabled", "never evolve",
+// "no evolution") leaves the policy nil, exactly as an absent section does.
+func (s *Strategy) readEvolution(body Body) {
+	s.Evolution = strings.TrimSpace(body.Prose)
+	if evolutionDisabled(body.Prose) {
+		return
+	}
+	s.EvolutionPolicy = EvolutionPolicyFromBody(body)
 }
 
 func (s *Strategy) readContextHistory(prose string) {

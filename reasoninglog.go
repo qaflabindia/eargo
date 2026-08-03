@@ -134,7 +134,35 @@ func (l *ReasoningLog) Rotate(retentionDays float64, now time.Time) int {
 	}
 	l.Cycles = kept
 	l.current = nil
+	if removed > 0 {
+		// Retention is an authorized deletion, so the tamper-evident chain must
+		// be re-anchored over the records that remain: their links were computed
+		// against now-removed predecessors, so left as-is Verify would report the
+		// retained trail as broken -- a false tamper alarm on honest operation.
+		// Re-linking recomputes each surviving link from genesis, so the retained
+		// trail is internally verifiable again while any later edit to a retained
+		// record still breaks it. The append-only persisted TrailFile is not
+		// rotated and keeps the complete pre-rotation chain.
+		l.relinkLocked()
+	}
 	return removed
+}
+
+// relinkLocked recomputes the tamper-evident chain over the retained records
+// from genesis, overwriting each record's link and resetting the chain tip.
+// Callers must hold the lock. Used after an authorized rotation drops whole
+// cycles from the front, which would otherwise leave the survivors' links
+// pointing at deleted predecessors.
+func (l *ReasoningLog) relinkLocked() {
+	tip := genesis
+	for i := range l.Cycles {
+		records := l.Cycles[i].Records
+		for j := range records {
+			tip = chainLink(tip, recordPayload(records[j]))
+			records[j].Chain = tip
+		}
+	}
+	l.chainTip = tip
 }
 
 // Record appends one step to the current cycle (opening a headless cycle if

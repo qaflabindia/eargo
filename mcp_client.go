@@ -529,7 +529,13 @@ func (r *Runtime) ConnectMCP(ctx context.Context, name string) (*McpClient, erro
 			Description: tool.Description,
 			Parameters:  tool.Parameters,
 			Handler: func(args map[string]any) (string, error) {
-				return client.CallTool(ctx, toolName, args)
+				// A bound tool lives as long as the connected client, not as
+				// long as the context Connect happened to be called with: a
+				// request-scoped ctx would cancel every later tool call once
+				// that request ended, even though the subprocess is still alive.
+				// The per-request timeout (client.timeout) bounds each call, and
+				// Close tears the client down.
+				return client.CallTool(context.Background(), toolName, args)
 			},
 		})
 	}

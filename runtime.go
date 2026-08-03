@@ -118,6 +118,48 @@ type Runtime struct {
 	// Rounds/MaxTurns to re-budget the conversation.
 	Panel *Panel
 
+	// EvolutionPolicy governs self-modification (see evolution.go): which kinds
+	// of change the runtime may make to itself and what each must carry. Nil
+	// means evolution is disabled -- every proposed change is refused. Set it
+	// with EnableEvolution.
+	EvolutionPolicy *EvolutionPolicy
+
+	// Sandbox, when non-nil, confines this runtime's file tools and
+	// self-modification trials (see sandbox.go; AttachSandbox wires one in). It
+	// is an `any` so an OS-container provider carrying the same surface can
+	// stand in for the stdlib *Sandbox; Evolution's require-sandbox gate only
+	// needs to know one is present.
+	Sandbox any
+
+	// ProtectedPaths are the source files self-modification may never rewrite.
+	// Empty uses defaultProtectedCore (the scheduler kernel), the absolute floor
+	// no policy or approval waives.
+	ProtectedPaths []string
+
+	// LegitimacyGate, when set, judges every machine-created change fit to exist
+	// before it applies (the AAWDFC gate; the concrete LegitimacyGate lives in
+	// evolution_loop.go). Nil leaves the evolution loop unchanged.
+	LegitimacyGate LegitimacyJudge
+
+	// ToolsPath is where the Acquirer persists self-declared tools (acquirer.go)
+	// when no Sandbox confines the runtime -- the stack-level `.ear/tools.md`
+	// next to memory.md, set by the loader. Empty on a hand-built runtime leaves
+	// acquisition in-memory only. A confining Sandbox overrides this, writing
+	// `.ear/tools.md` inside its own root instead.
+	ToolsPath string
+
+	// The governance-plane specializations a bound command centre may attach
+	// (enterprise.go, CommandCentre.Bind): the AECC capability-envelope
+	// registry, the ATC adversarial-review hook, the AKC knowledge gate, the
+	// ARC epistemic auditor, and the ALCC learning loop. All nil until a centre
+	// binds one; the runtime works identically without any of them.
+	EnvelopeRegistry      *EnvelopeRegistry
+	AdversarialReviewHook *AdversarialReview
+	KnowledgeGate         *KnowledgeGate
+	EpistemicAuditor      *EpistemicAuditor
+	LearningLoop          *LearningLoop
+	Coder                 *Coder
+
 	// trailFile is the loader-opened persisted trail (memory.md's
 	// `## Reasoning Audit Trail`), held so Close can release it.
 	trailFile *TrailFile

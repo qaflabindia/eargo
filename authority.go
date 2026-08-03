@@ -202,7 +202,19 @@ func (e *CapabilityEnvelope) Floor(secret string) (bool, string) {
 	case EnvelopeSuspended:
 		return false, fmt.Sprintf("agent %q envelope is suspended", e.Agent)
 	}
-	if e.Signature != "" && !e.SignatureValid(secret) {
+	// Tamper-evidence. Keyed (a signing secret is configured): a signature is
+	// required and must verify -- an unsigned or mis-signed record is refused,
+	// because otherwise a store-write attacker forges authority simply by
+	// clearing the signature field, bypassing the HMAC entirely. Unkeyed (no
+	// secret): the signature is a bare checksum an attacker could recompute
+	// anyway, so it stays optional, but when present it must still verify so
+	// accidental corruption is caught. Certify/mutate always sign, so a keyed
+	// deployment never produces a legitimately-unsigned envelope.
+	if secret != "" {
+		if !e.SignatureValid(secret) {
+			return false, fmt.Sprintf("agent %q envelope has no valid signature -- record tampered or unsigned", e.Agent)
+		}
+	} else if e.Signature != "" && !e.SignatureValid(secret) {
 		return false, fmt.Sprintf("agent %q envelope signature does not verify -- record tampered", e.Agent)
 	}
 	return true, fmt.Sprintf("agent %q holds a live envelope (standing: %s)", e.Agent, Normalize(e.Status))
