@@ -8,15 +8,21 @@ on:
 
 jobs:
   test:
-    name: build, vet, test
+    # go.mod declares 1.24 as the minimum; a declared floor nobody builds on is
+    # a guess. Test the floor and the current release.
+    name: build, vet, test (go ${{ matrix.go }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.24', '1.26']
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version: ${{ matrix.go }}
 
       # gofmt exits 0 whether or not it finds anything, so the check is
       # whether it named any files.

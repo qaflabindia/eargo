@@ -88,6 +88,16 @@ func renderStack(runtime *ear.Runtime) string {
 		}
 	}
 
+	if unenforceable := runtime.UnenforceablePolicies(); len(unenforceable) > 0 {
+		write("\n## Unenforced policies (%d)\n\n", len(unenforceable))
+		write("These are stacked but cannot be judged as configured -- they will pass\n")
+		write("governance without anyone having judged them:\n\n")
+		for _, u := range unenforceable {
+			write("- **%s** (%s) -- %s\n", u.Policy.Name, u.Scope, u.Reason)
+		}
+		write("\nBind a model, or give each a `Fallback:` expression.\n")
+	}
+
 	write("\n## Strategy\n\n")
 	s := runtime.Strategy
 	if s == nil {
@@ -164,6 +174,9 @@ func policyMarks(policy *ear.Policy) string {
 	var marks []string
 	if policy.FallbackExpression != "" {
 		marks = append(marks, "fallback")
+	}
+	if policy.Strict {
+		marks = append(marks, "strict")
 	}
 	if policy.ApprovalRequired {
 		marks = append(marks, "approval-gated")

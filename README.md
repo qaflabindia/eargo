@@ -34,6 +34,20 @@ This is a redesign around Go's strengths, not a line-for-line port:
   judge is an LLM, this turns a *sum* of latencies into a *max* — a serial
   ~400 ms of ten provider calls becomes one round-trip's wait. A judge error
   fails the cycle **closed** rather than passing governance silently.
+- **A policy nobody can judge is never recorded as a pass.** Governance that
+  quietly does nothing is worse than none, because the author believes they
+  are covered. So the runtime separates three outcomes it would be easy to
+  conflate: a policy with no `Fallback:` and no bound model to read its
+  statement is *unenforced* — it does not block the cycle, but it lands on the
+  trail as `UNENFORCED`, `ear inspect` lists it under **Unenforced policies**,
+  and every command that loads a stack warns on stderr. A fallback naming a
+  fact the intent does not carry is *not applicable* (a policy may genuinely
+  govern only some intents) — unless it declares `Strict: true`, which fails
+  it closed so a mistyped name cannot read as a clearance. And a fallback that
+  does not parse is an authoring fault: refused at load time when the
+  tokenizer can see it, and always failing **closed** if it reaches judgment.
+  `Policy.DependsOn()` names the facts an expression reads, so the author can
+  check the spelling before an audit does.
 - **Functional options** (`NewRuntime(name, WithReasoner(...),
   WithPolicyJudge(...), WithMemoryCapacity(...))`) keep construction stable
   as configuration grows.

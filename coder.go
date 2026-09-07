@@ -51,24 +51,99 @@ const CodeKind = "code_capability"
 
 // codeValidatorScript is the fixed, trusted Python that validates authored code
 // without running it: it reads the source on stdin, parses it (ast.parse
-// executes nothing), and reports the first dynamic-execution call it finds. The
+// executes nothing), and reports the first refused construct it finds. The
 // authored code is only ever *parsed* by this, never executed.
+//
+// The floor is a denylist, and denylists are floors -- not proofs. It refuses
+// the four ways Python runs a string as code, the modules that execute,
+// deserialise or reach the network, the os calls that spawn a process, and the
+// dunder chain that walks from any object back to the interpreter's builtins.
+// What clears it is still reviewed by the model beyond suspicion, still trialled
+// only inside the Sandbox, and still admitted only through the Evolver gate.
+// Since the Sandbox is a containment convention rather than a jail, this floor
+// is the part that has to be conservative.
 const codeValidatorScript = `
 import ast, sys
+
+# Modules that execute code, spawn processes, deserialise into objects, load
+# code dynamically, or open the network. A capability authored for a confined
+# sandbox needs none of them.
+DENIED_MODULES = {
+    "subprocess", "ctypes", "cffi", "importlib", "imp", "runpy", "builtins",
+    "__builtin__", "pty", "tty", "fcntl", "signal", "resource", "gc", "atexit",
+    "multiprocessing", "concurrent", "threading", "asyncio", "sched",
+    "pickle", "cPickle", "marshal", "shelve", "dill", "copyreg",
+    "socket", "ssl", "select", "selectors", "asyncore", "asynchat",
+    "urllib", "urllib2", "urllib3", "http", "httplib", "requests", "httpx",
+    "ftplib", "smtplib", "poplib", "imaplib", "telnetlib", "nntplib", "xmlrpc",
+    "webbrowser", "site", "sysconfig", "distutils", "setuptools", "pip",
+    "platform", "pwd", "grp", "spwd", "crypt",
+}
+
+# Builtins that turn data into running code, or hand back the namespaces from
+# which anything can be reached by name.
+DENIED_CALLS = {
+    "exec", "eval", "compile", "__import__",
+    "getattr", "setattr", "delattr", "globals", "locals", "vars",
+    "breakpoint",
+}
+# open() is deliberately NOT denied: a capability confined to the sandbox
+# legitimately reads and writes files there, and confinement is the Sandbox's
+# job, not this floor's.
+
+# os is allowed -- a sandboxed capability legitimately reads and writes files --
+# but not the members of it that start a process or replace this one.
+DENIED_OS_MEMBERS = ("system", "popen", "exec", "spawn", "fork", "kill", "abort", "putenv", "chroot")
+
+# The attribute chain that walks from any object to the interpreter itself.
+DENIED_ATTRS = {
+    "__globals__", "__builtins__", "__subclasses__", "__bases__", "__mro__",
+    "__code__", "__class__", "__dict__", "__getattribute__", "__reduce__",
+    "__reduce_ex__", "__loader__", "__spec__", "__self__", "__func__",
+}
+
+
+def refuse(kind, detail):
+    print("FORBIDDEN:" + kind + ":" + detail)
+    sys.exit(0)
+
+
+def root_module(name):
+    return (name or "").split(".")[0]
+
+
 source = sys.stdin.read()
 try:
     tree = ast.parse(source)
 except SyntaxError as error:
     print("PARSE:" + str(error))
     sys.exit(0)
+
 for node in ast.walk(tree):
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-        if node.func.id in ("exec", "eval", "compile"):
-            print("FORBIDDEN:" + node.func.id)
-            sys.exit(0)
-        if node.func.id == "__import__":
-            print("FORBIDDEN:__import__")
-            sys.exit(0)
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if root_module(alias.name) in DENIED_MODULES:
+                refuse("import", alias.name)
+    elif isinstance(node, ast.ImportFrom):
+        if node.level:
+            refuse("import", "a relative import")
+        if root_module(node.module) in DENIED_MODULES:
+            refuse("import", node.module)
+    elif isinstance(node, ast.Call):
+        if isinstance(node.func, ast.Name) and node.func.id in DENIED_CALLS:
+            refuse("call", node.func.id)
+        if isinstance(node.func, ast.Attribute):
+            owner = node.func.value
+            if isinstance(owner, ast.Name) and owner.id == "os":
+                for member in DENIED_OS_MEMBERS:
+                    if node.func.attr.startswith(member):
+                        refuse("call", "os." + node.func.attr)
+            if node.func.attr in ("import_module", "load_module", "find_module", "system", "popen"):
+                refuse("call", node.func.attr)
+    elif isinstance(node, ast.Attribute):
+        if node.attr in DENIED_ATTRS:
+            refuse("attribute", node.attr)
+
 print("OK")
 `
 
@@ -201,11 +276,15 @@ func validatePythonSource(source string) (string, error) {
 	case strings.HasPrefix(line, "PARSE:"):
 		return "the authored code does not parse: " + strings.TrimSpace(strings.TrimPrefix(line, "PARSE:")), nil
 	case strings.HasPrefix(line, "FORBIDDEN:"):
-		name := strings.TrimSpace(strings.TrimPrefix(line, "FORBIDDEN:"))
-		if name == "__import__" {
-			return "the authored code uses __import__(...) -- dynamic imports are refused", nil
+		kind, detail, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, "FORBIDDEN:")), ":")
+		switch kind {
+		case "import":
+			return fmt.Sprintf("the authored code imports '%s' -- a capability confined to the sandbox may not execute, deserialise or reach the network", detail), nil
+		case "attribute":
+			return fmt.Sprintf("the authored code reads '%s' -- the interpreter's own internals are out of reach", detail), nil
+		default:
+			return fmt.Sprintf("the authored code calls '%s(...)' -- dynamic code execution is refused", detail), nil
 		}
-		return fmt.Sprintf("the authored code calls '%s(...)' -- dynamic code execution is refused", name), nil
 	default:
 		return "the authored code could not be validated", nil
 	}

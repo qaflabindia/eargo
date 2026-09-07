@@ -534,3 +534,34 @@ func contains(container, item any) bool {
 	}
 	return false
 }
+
+// expressionKeywords are the names the grammar reserves: operators and
+// literals, never variables drawn from an intent's context.
+var expressionKeywords = map[string]bool{
+	"and": true, "or": true, "not": true, "in": true,
+	"true": true, "True": true, "false": true, "False": true,
+	"none": true, "None": true, "null": true,
+}
+
+// ExpressionNames reports, in order of first appearance, the context variables
+// an expression reads. It is purely lexical -- it tokenizes and never
+// evaluates -- so it answers the question an author needs answered before a
+// cycle ever runs: which facts must an intent carry for this policy to be
+// enforceable? A tokenizer error is returned so a malformed expression is
+// caught at authoring time rather than read as compliance at judgment time.
+func ExpressionNames(expression string) ([]string, error) {
+	toks, err := tokenize(expression)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	seen := map[string]bool{}
+	for _, t := range toks {
+		if t.kind != tokName || expressionKeywords[t.text] || seen[t.text] {
+			continue
+		}
+		seen[t.text] = true
+		names = append(names, t.text)
+	}
+	return names, nil
+}

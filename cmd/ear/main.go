@@ -131,7 +131,27 @@ func loadStack(dir, name string) (*ear.Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading the stack at %q: %w", dir, err)
 	}
+	warnUnenforcedPolicies(runtime)
 	return runtime, nil
+}
+
+// warnUnenforcedPolicies announces, on stderr, any policy the loaded stack
+// cannot actually judge. Governance that quietly does nothing is worse than
+// no governance -- the author believes they are covered. `ear inspect` lists
+// these in full; every command that loads a stack says so out loud.
+func warnUnenforcedPolicies(runtime *ear.Runtime) {
+	unenforceable := runtime.UnenforceablePolicies()
+	if len(unenforceable) == 0 {
+		return
+	}
+	names := make([]string, len(unenforceable))
+	for i, u := range unenforceable {
+		names[i] = fmt.Sprintf("%s (%s)", u.Policy.Name, u.Scope)
+	}
+	fmt.Fprintf(os.Stderr,
+		"ear: WARNING -- %d policy/policies cannot be judged as configured and will not be enforced: %s\n"+
+			"     bind a model, or give each a `Fallback:` expression; `ear inspect` explains each.\n",
+		len(unenforceable), strings.Join(names, ", "))
 }
 
 // parseContextPairs turns repeated key=value strings into an intent context,

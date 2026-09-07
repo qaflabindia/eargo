@@ -1,6 +1,6 @@
 # EAR (Go) — Architecture
 
-A review of the Go port (~10,500 LOC + ~4,000 of tests, one flat package
+A review of the Go port (~21,500 LOC + ~10,600 of tests, one flat package
 `ear`). Read alongside the Python package's public docs --
 [CONCEPTS.md](https://github.com/qaflabindia/EAR/blob/main/docs/CONCEPTS.md)
 and [GOVERNANCE.md](https://github.com/qaflabindia/EAR/blob/main/docs/GOVERNANCE.md),
@@ -18,10 +18,13 @@ concurrent governance**.
 
 ## Shape
 
-- **One flat package `ear`** — no sub-packages; ~20 source files.
-- **Exactly four interfaces**: `LM` and `CallHistory` (the model layer),
-  `PolicyJudge` and `Reasoner` (the two runtime seams). Everything else is
-  concrete structs and methods.
+- **One flat package `ear`** — no sub-packages; ~58 source files, plus the
+  `cmd/ear` CLI.
+- **Eight interfaces**, and only where something genuinely swaps: `LM` and
+  `CallHistory` (the model layer), `PolicyJudge` and `Reasoner` (the two
+  runtime seams), `Stage` (the composable cycle), `RecordWriter` (the trail
+  sink), `CatalogueBackend` (the store), and `LegitimacyJudge` (the
+  self-modification gate). Everything else is concrete structs and methods.
 - **stdlib only** — `net/http`, `crypto/tls`, `encoding/json`, `sync`,
   `context`, `iter`. No third-party dependency, matching Python's ethos.
 

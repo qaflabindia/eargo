@@ -197,9 +197,13 @@ func loadPolicies(doc Document) (map[string]*Policy, map[string]string, error) {
 	for _, section := range doc.Sections {
 		body := section.StructuredBody(
 			"fallback", "fallback expression", "applies to", "applies", "scope",
-			"approval", "approvers", "approver", "escalate", "escalation",
+			"approval", "approvers", "approver", "escalate", "escalation", "strict",
 		)
 		approval, err := readApprovalField(section.Name, body.Field("approval"))
+		if err != nil {
+			return nil, nil, err
+		}
+		strict, err := readStrictField(section.Name, body.Field("strict"))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -211,6 +215,16 @@ func loadPolicies(doc Document) (map[string]*Policy, map[string]string, error) {
 			ApprovalRequired:   approval,
 			Approvers:          splitReferences(body.Field("approvers", "approver")),
 			Escalation:         body.Field("escalate", "escalation"),
+			Strict:             strict,
+		}
+		// A fallback the evaluator cannot even tokenize would fail closed on
+		// every cycle. That is the safe direction, but the author should hear
+		// about it now, not discover it as a blocked run in production.
+		if policy.FallbackExpression != "" {
+			if _, err := ExpressionNames(policy.FallbackExpression); err != nil {
+				return nil, nil, fmt.Errorf("policy '%s' declares Fallback '%s' which is not a readable expression: %w",
+					section.Name, policy.FallbackExpression, err)
+			}
 		}
 		// A declared escalation must name a readable period; a deadline the
 		// runner silently can't read is a governance hole, not a default.
@@ -246,6 +260,30 @@ func readApprovalField(policyName, value string) (bool, error) {
 		}
 	}
 	return false, fmt.Errorf("policy '%s' has an unreadable Approval field '%s' -- write 'Approval: required' or 'Approval: not required'", policyName, value)
+}
+
+// readStrictField reads a policy's `Strict:` declaration. Like Approval, an
+// unreadable value is an error rather than a silent default -- a governance
+// switch nobody can read is a governance hole.
+func readStrictField(policyName, value string) (bool, error) {
+	if value == "" {
+		return false, nil
+	}
+	words := map[string]bool{}
+	for _, w := range strings.Fields(Normalize(value)) {
+		words[w] = true
+	}
+	for _, no := range []string{"no", "not", "none", "never", "false"} {
+		if words[no] {
+			return false, nil
+		}
+	}
+	for _, yes := range []string{"strict", "required", "yes", "true", "always"} {
+		if words[yes] {
+			return true, nil
+		}
+	}
+	return false, fmt.Errorf("policy '%s' has an unreadable Strict field '%s' -- write 'Strict: true' or 'Strict: false'", policyName, value)
 }
 
 func loadWorkflows(doc Document, personas map[string]*Persona, policies map[string]*Policy) (map[string]*Workflow, []string, error) {

@@ -79,8 +79,15 @@ func (r *Runtime) govern(ctx context.Context, policies []*Policy, intent Intent,
 		if gated && verdict != nil {
 			stage = "approval"
 		}
+		// A policy nobody could actually judge is recorded as UNENFORCED, not
+		// as a pass. It still lets the cycle through -- an unjudgeable policy
+		// is not a violation -- but an audit reads what happened rather than a
+		// clearance no one reasoned to.
+		enforceable, why := policy.Enforceable(r.judgesStatements())
 		var output string
 		switch {
+		case complies && !enforceable:
+			output = "UNENFORCED -- " + why
 		case complies:
 			output = "complies"
 		case !gated:
