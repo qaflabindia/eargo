@@ -1,5 +1,7 @@
 # EAR (Go) — a Go port of the Enterprise Agentic Runtime
 
+[![Licence: CC BY-NC 4.0](https://img.shields.io/badge/Licence-CC%20BY--NC%204.0-lightgrey.svg)](https://creativecommons.org/licenses/by-nc/4.0/)
+
 This is a Go port of [EAR](https://github.com/qaflabindia/EAR), the
 Enterprise Agentic Runtime. It keeps EAR's authoring model — prompts stacked into skills,
 skills into personas, personas into workflows, workflows into processes,
@@ -560,3 +562,9 @@ go test ./...
 `loader_test.go` loads the real `examples/credit_risk_stack` markdown and
 drives compliant, DTI-blocked, and loan-cap-blocked cycles through it, so
 the parser, loader, policy wiring and pipeline are all exercised end to end.
+
+## Licence
+
+Free for individuals. Commercial use is prohibited.
+
+This work is licensed under [Creative Commons Attribution-NonCommercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/) (CC BY-NC 4.0). You may copy, share and adapt it for non-commercial purposes if you give credit. See [LICENSE](LICENSE).
